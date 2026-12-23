@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     'rest_framework',
     'events',
     'chapter.apps.ChapterConfig',
+    'accounts.apps.AccountsConfig',
+    'catalog.apps.CatalogConfig',
 ]
 
 MIDDLEWARE = [
