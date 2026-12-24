@@ -107,6 +107,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
+
 class EmailTokenObtainPairSerializer(TokenObtainPairSerializer):
     email = serializers.EmailField()
 
@@ -115,24 +116,47 @@ class EmailTokenObtainPairSerializer(TokenObtainPairSerializer):
         self.fields.pop(self.username_field, None)
 
     def validate(self, attrs):
+        email = attrs['email'].strip()
+
+        # Find the Django user using their email address.
+        user_model = get_user_model()
+        user = user_model.objects.filter(
+            email__iexact=email
+        ).first()
+
+        # Django authenticates using username by default.
+        # Therefore, use the actual username stored in the database.
+        username = user.get_username() if user else email
+
         credentials = {
-            self.username_field: attrs['email'],
+            self.username_field: username,
             'password': attrs['password'],
         }
+
         token_data = super().validate(credentials)
+
+        # Check whether this account has staff access.
         role = role_for(self.user)
+
         if role is None:
-            raise AuthenticationFailed('This account does not have staff access.')
+            raise AuthenticationFailed(
+                'This account does not have staff access.'
+            )
 
         request = self.context.get('request')
         profile = getattr(self.user, 'admin_profile', None)
+
         AccessLog.objects.create(
             user=self.user,
-            actor_name=profile.name if profile else self.user.get_username(),
+            actor_name=(
+                profile.name if profile else self.user.get_username()
+            ),
             action='Logged in',
             ip_address=request.META.get('REMOTE_ADDR') if request else None,
         )
+
         return token_data
+
 
 
 class AccessLogSerializer(serializers.ModelSerializer):
