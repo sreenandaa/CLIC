@@ -2,10 +2,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from chapter.models import Chapter
-from .models import AdminUser
+from .models import AccessLog, AdminUser
+from .permissions import role_for
 
 
 class AdminUserSerializer(serializers.ModelSerializer):
@@ -117,4 +119,26 @@ class EmailTokenObtainPairSerializer(TokenObtainPairSerializer):
             self.username_field: attrs['email'],
             'password': attrs['password'],
         }
-        return super().validate(credentials)
+        token_data = super().validate(credentials)
+        role = role_for(self.user)
+        if role is None:
+            raise AuthenticationFailed('This account does not have staff access.')
+
+        request = self.context.get('request')
+        profile = getattr(self.user, 'admin_profile', None)
+        AccessLog.objects.create(
+            user=self.user,
+            actor_name=profile.name if profile else self.user.get_username(),
+            action='Logged in',
+            ip_address=request.META.get('REMOTE_ADDR') if request else None,
+        )
+        return token_data
+
+
+class AccessLogSerializer(serializers.ModelSerializer):
+    actor = serializers.CharField(source='actor_name', read_only=True)
+    at = serializers.DateTimeField(source='occurred_at', read_only=True)
+
+    class Meta:
+        model = AccessLog
+        fields = ('actor', 'action', 'at', 'ip_address')

@@ -32,3 +32,34 @@ class AdminUser(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class AccessLog(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='access_logs',
+    )
+    actor_name = models.CharField(max_length=150)
+    action = models.CharField(max_length=40)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-occurred_at', '-pk']
+
+    def __str__(self):
+        return '{} {} {}'.format(self.actor_name, self.action, self.occurred_at)
+
+
+class WorkflowSettings(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    require_final_approval = models.BooleanField(default=True)
+    allow_fast_track = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
