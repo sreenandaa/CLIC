@@ -1966,11 +1966,17 @@ class _EventListCard extends StatelessWidget {
     if (url.contains('drive.google.com')) {
       final match = _driveIdRegex.firstMatch(url);
       if (match != null) {
-        return 'https://google.com{match.group(1)}&sz=w800';
+        final fileId = match.group(1);
+        return Uri.https(
+          'drive.google.com',
+          '/thumbnail',
+          {'id': fileId!, 'sz': 'w800'},
+        ).toString();
       }
     }
     return url;
   }
+
 
   @override
   Widget build(BuildContext context) {
