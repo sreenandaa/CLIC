@@ -1958,10 +1958,25 @@ class _EventListCard extends StatelessWidget {
   final VoidCallback? onSave;
   final bool showArrow;
 
+  static final RegExp _driveIdRegex = RegExp(r'(?:/d/|id=)([a-zA-Z0-9_-]{10,})');
+
+  String? _resolvePosterUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+    final url = rawUrl.trim();
+    if (url.contains('drive.google.com')) {
+      final match = _driveIdRegex.firstMatch(url);
+      if (match != null) {
+        return 'https://google.com{match.group(1)}&sz=w800';
+      }
+    }
+    return url;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ImageProvider<Object>? image = event.posterUrl != null
-        ? NetworkImage(event.posterUrl!)
+    final String? resolvedUrl = _resolvePosterUrl(event.posterUrl);
+    final ImageProvider<Object>? image = resolvedUrl != null
+        ? NetworkImage(resolvedUrl)
         : event.posterAsset != null
         ? AssetImage(event.posterAsset!)
         : null;
