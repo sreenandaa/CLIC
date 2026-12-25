@@ -76,7 +76,7 @@ class HttpCampusApiClient implements CampusApiClient {
 
   static const String _defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://clic-backend.onrender.com',
+    defaultValue: 'https://clic-backend.onrender.com/api',
   );
   static const String _accessKey = 'clic.access_token';
   static const String _refreshKey = 'clic.refresh_token';
