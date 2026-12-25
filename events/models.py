@@ -128,7 +128,6 @@ class Event(models.Model):
         return self.poster_url or None
 
 
-
 class EventHistory(models.Model):
     event = models.ForeignKey(
         Event,
