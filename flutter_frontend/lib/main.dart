@@ -1962,20 +1962,20 @@ class _EventListCard extends StatelessWidget {
 
 
 
-  String? _resolvePosterUrl(String? rawUrl) {
-    if (rawUrl == null || rawUrl.trim().isEmpty) return null;
-    final url = rawUrl.trim();
-    if (url.contains('drive.google.com')) {
-      final match = _driveIdRegex.firstMatch(url);
-      if (match != null) {
-        final fileId = match.group(1)!;
-        return Uri.https(
-          'lh3.googleusercontent.com',
-          '/d/$fileId=w800',
-        ).toString();
-      }
+String? _resolvePosterUrl(String? rawUrl) {
+  if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+  final url = rawUrl.trim();
+  if (url.contains('drive.google.com')) {
+    final match = _driveIdRegex.firstMatch(url);
+    if (match != null) {
+      final fileId = match.group(1)!;
+      return Uri.https(
+        'lh3.googleusercontent.com',
+        '/d/$fileId=w800',
+      ).toString();
     }
-    return url;
+  }
+  return url;
 }
 
 
@@ -2175,8 +2175,23 @@ class _EventPoster extends StatefulWidget {
 class _EventPosterState extends State<_EventPoster> {
   ImageStream? _imageStream;
   ImageStreamListener? _imageListener;
+  ImageProvider<Object>? _provider;
   String? _imageSource;
   double? _aspectRatio;
+  bool _failed = false;
+
+  String? _effectiveUrl() {
+    final raw = widget.event.posterUrl?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    // Keep consistent with your Drive/CDN resolver if you use one.
+    return raw;
+  }
+
+  ImageProvider<Object>? _buildProvider(String? url, String? asset) {
+    if (url != null) return NetworkImage(url);
+    if (asset != null && asset.isNotEmpty) return AssetImage(asset);
+    return null;
+  }
 
   @override
   void didChangeDependencies() {
@@ -2193,36 +2208,51 @@ class _EventPosterState extends State<_EventPoster> {
     }
   }
 
-  void _resolveImage() {
-    final url = widget.event.posterUrl;
-    final asset = widget.event.posterAsset;
-    final source = url != null
-        ? 'url:$url'
-        : asset != null
-        ? 'asset:$asset'
-        : null;
-    if (source == _imageSource) return;
-    _imageSource = source;
+  void _detachListener() {
     if (_imageStream != null && _imageListener != null) {
-      _imageStream!.removeListener(_imageListener!);
+      try {
+        _imageStream!.removeListener(_imageListener!);
+      } catch (_) {}
     }
     _imageStream = null;
     _imageListener = null;
-    _aspectRatio = null;
+  }
 
-    final ImageProvider<Object>? provider = url != null
-        ? NetworkImage(url)
-        : asset != null
-        ? AssetImage(asset)
-        : null;
-    if (provider == null) return;
-    final stream = provider.resolve(createLocalImageConfiguration(context));
-    final listener = ImageStreamListener((image, _) {
-      final ratio = (image.image.width / image.image.height).clamp(0.45, 1.5);
-      if (mounted && ratio != _aspectRatio) {
-        setState(() => _aspectRatio = ratio);
-      }
-    });
+  void _resolveImage() {
+    final url = _effectiveUrl();
+    final asset = widget.event.posterAsset;
+    final source = url != null
+        ? 'url:$url'
+        : (asset != null && asset.isNotEmpty)
+            ? 'asset:$asset'
+            : null;
+
+    if (source == _imageSource && _provider != null) return;
+
+    _detachListener();
+    _imageSource = source;
+    _aspectRatio = null;
+    _failed = false;
+    _provider = _buildProvider(url, asset);
+
+    if (_provider == null) return;
+
+    final stream = _provider!.resolve(createLocalImageConfiguration(context));
+    final listener = ImageStreamListener(
+      (imageInfo, _) {
+        final h = imageInfo.image.height;
+        if (h == 0) return;
+        final ratio = (imageInfo.image.width / h).clamp(0.45, 1.5);
+        if (mounted && ratio != _aspectRatio) {
+          setState(() => _aspectRatio = ratio);
+        }
+      },
+      onError: (_, _) {
+        if (mounted && !_failed) {
+          setState(() => _failed = true);
+        }
+      },
+    );
     _imageStream = stream;
     _imageListener = listener;
     stream.addListener(listener);
@@ -2230,34 +2260,32 @@ class _EventPosterState extends State<_EventPoster> {
 
   @override
   void dispose() {
-    if (_imageStream != null && _imageListener != null) {
-      _imageStream!.removeListener(_imageListener!);
-    }
+    _detachListener();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ImageProvider<Object>? provider = widget.event.posterUrl != null
-        ? NetworkImage(widget.event.posterUrl!)
-        : widget.event.posterAsset != null
-        ? AssetImage(widget.event.posterAsset!)
-        : null;
-    final image = provider == null
-        ? _PosterArtwork(event: widget.event, featured: widget.featured)
-        : Image(
-            image: provider,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) =>
-                _PosterArtwork(event: widget.event, featured: widget.featured),
-          );
     final fallbackAspectRatio = widget.featured ? 0.72 : 0.68;
+    final Widget child;
+
+    if (_provider == null || _failed) {
+      child = _PosterArtwork(event: widget.event, featured: widget.featured);
+    } else {
+      child = Image(
+        image: _provider!,
+        fit: BoxFit.contain,
+        errorBuilder: (_, _, _) =>
+            _PosterArtwork(event: widget.event, featured: widget.featured),
+      );
+    }
+
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
       child: AspectRatio(
         aspectRatio: widget.aspectRatio ?? _aspectRatio ?? fallbackAspectRatio,
-        child: image,
+        child: child,
       ),
     );
   }
