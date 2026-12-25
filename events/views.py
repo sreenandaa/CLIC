@@ -15,6 +15,57 @@ from .models import Event, EventHistory
 from .permissions import IsAdminRole, IsApproverOrAdmin, IsChapterHead
 from .serializers import EventSerializer
 
+import re
+import urllib.request
+
+from django.http import HttpResponse, HttpResponseBadRequest
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+
+from .models import Event
+
+FILE_ID_RE = re.compile(r'^[a-zA-Z0-9_-]{10,100}$')
+ALLOWED_SIZES = {'w400', 'w800', 'w1600'}
+ALLOWED_CONTENT_TYPES = {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB limit
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def drive_poster_proxy(request, file_id):
+    if not FILE_ID_RE.fullmatch(file_id):
+        return HttpResponseBadRequest('Invalid file ID.')
+
+    if not Event.objects.filter(
+        status=Event.Status.PUBLISHED,
+        poster_url__contains=file_id,
+    ).exists():
+        return HttpResponse(status=404)
+
+    size = request.GET.get('sz', 'w800')
+    if size not in ALLOWED_SIZES:
+        size = 'w800'
+
+    drive_url = f'https://google.com{file_id}&sz={size}'
+    try:
+        req = urllib.request.Request(drive_url, headers={'User-Agent': 'Mozilla/5.0'})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw_ct = resp.headers.get('Content-Type', '').split(';')[0].strip().lower()
+            if raw_ct not in ALLOWED_CONTENT_TYPES:
+                return HttpResponse(status=502)
+
+            data = resp.read(MAX_IMAGE_BYTES + 1)
+            if len(data) > MAX_IMAGE_BYTES:
+                return HttpResponse(status=413)
+
+            response = HttpResponse(data, content_type=raw_ct)
+            response['Cache-Control'] = 'public, max-age=86400'
+            response['X-Content-Type-Options'] = 'nosniff'
+            return response
+    except Exception:
+        return HttpResponse(status=502)
+
+
 
 class ReviewActionSerializer(serializers.Serializer):
     memo = serializers.CharField(required=False, allow_blank=True)

@@ -1968,14 +1968,15 @@ class _EventListCard extends StatelessWidget {
       if (match != null) {
         final fileId = match.group(1);
         return Uri.https(
-          'drive.google.com',
-          '/thumbnail',
-          {'id': fileId!, 'sz': 'w800'},
+          'https://onrender.com',
+          '/api/poster-proxy/$fileId/',
+          {'sz': 'w800'},
         ).toString();
       }
     }
     return url;
   }
+
 
 
   @override
