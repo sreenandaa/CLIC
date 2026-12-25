@@ -124,7 +124,7 @@ class Event(models.Model):
     @property
     def poster_full_url(self):
         if self.drive_file_id:
-            return f'https://lh3.googleusercontent.com/d/{self.drive_file_id}'
+            return f'https://lh3.googleusercontent.com/d/{self.drive_file_id}=w1200'
         return self.poster_url or None
 
 class EventHistory(models.Model):

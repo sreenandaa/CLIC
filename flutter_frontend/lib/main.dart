@@ -102,6 +102,8 @@ class CampusEvent {
     required this.icon,
     required this.color,
     this.posterUrl,
+    this.posterPreviewUrl,
+    this.posterFullUrl,
     this.posterAsset,
     this.approvalHistory = const [],
     this.chapter = 'Campus community',
@@ -123,6 +125,8 @@ class CampusEvent {
   final String description;
   final String registrationUrl;
   final String? posterUrl;
+  final String? posterPreviewUrl;
+  final String? posterFullUrl;
   final String? posterAsset;
   final ApprovalState state;
   final IconData icon;
@@ -160,6 +164,8 @@ class CampusEvent {
       description: json['description'] as String? ?? '',
       registrationUrl: json['registration_url'] as String? ?? '',
       posterUrl: json['poster_url'] as String?,
+      posterPreviewUrl: json['poster_preview_url'] as String?,
+      posterFullUrl: json['poster_full_url'] as String?,
       state: switch (json['status'] as String? ?? 'PENDING') {
         'RETURNED' => ApprovalState.returned,
         'APPROVED' => ApprovalState.approved,
@@ -2156,6 +2162,37 @@ class _EventThumbnailFallback extends StatelessWidget {
   }
 }
 
+final RegExp _drivePosterIdRegex = RegExp(r'(?:/d/|/file/d/|id=)([a-zA-Z0-9_-]{10,})');
+
+String? _resolvePosterUrlForView(CampusEvent event, {required bool featured}) {
+  final raw = (featured
+          ? (event.posterFullUrl ?? event.posterUrl)
+          : (event.posterPreviewUrl ?? event.posterUrl))
+      ?.trim();
+  if (raw == null || raw.isEmpty) return null;
+
+  if (raw.contains('lh3.googleusercontent.com/d/')) {
+    return raw;
+  }
+
+  final uri = Uri.tryParse(raw);
+  final host = uri?.host.toLowerCase() ?? '';
+  final isDriveHost = host == 'drive.google.com' ||
+      host == 'docs.google.com' ||
+      (host.endsWith('.google.com') && host.contains('drive'));
+
+  if (isDriveHost) {
+    final match = _drivePosterIdRegex.firstMatch(raw);
+    final fileId = match?.group(1) ?? uri?.queryParameters['id'];
+    if (fileId != null && fileId.length >= 10) {
+      final size = featured ? 'w1200' : 'w400';
+      return 'https://lh3.googleusercontent.com/d/$fileId=$size';
+    }
+  }
+
+  return raw;
+}
+
 class _EventPoster extends StatefulWidget {
   const _EventPoster({
     required this.event,
@@ -2180,19 +2217,6 @@ class _EventPosterState extends State<_EventPoster> {
   double? _aspectRatio;
   bool _failed = false;
 
-  String? _effectiveUrl() {
-    final raw = widget.event.posterUrl?.trim();
-    if (raw == null || raw.isEmpty) return null;
-    // Keep consistent with your Drive/CDN resolver if you use one.
-    return raw;
-  }
-
-  ImageProvider<Object>? _buildProvider(String? url, String? asset) {
-    if (url != null) return NetworkImage(url);
-    if (asset != null && asset.isNotEmpty) return AssetImage(asset);
-    return null;
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -2202,7 +2226,10 @@ class _EventPosterState extends State<_EventPoster> {
   @override
   void didUpdateWidget(covariant _EventPoster oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.event.posterUrl != widget.event.posterUrl ||
+    if (oldWidget.featured != widget.featured ||
+        oldWidget.event.posterUrl != widget.event.posterUrl ||
+        oldWidget.event.posterPreviewUrl != widget.event.posterPreviewUrl ||
+        oldWidget.event.posterFullUrl != widget.event.posterFullUrl ||
         oldWidget.event.posterAsset != widget.event.posterAsset) {
       _resolveImage();
     }
@@ -2219,8 +2246,8 @@ class _EventPosterState extends State<_EventPoster> {
   }
 
   void _resolveImage() {
-    final url = _effectiveUrl();
-    final asset = widget.event.posterAsset;
+    final url = _resolvePosterUrlForView(widget.event, featured: widget.featured);
+    final asset = widget.event.posterAsset?.trim();
     final source = url != null
         ? 'url:$url'
         : (asset != null && asset.isNotEmpty)
@@ -2233,7 +2260,11 @@ class _EventPosterState extends State<_EventPoster> {
     _imageSource = source;
     _aspectRatio = null;
     _failed = false;
-    _provider = _buildProvider(url, asset);
+    _provider = url != null
+        ? NetworkImage(url)
+        : (asset != null && asset.isNotEmpty)
+            ? AssetImage(asset)
+            : null;
 
     if (_provider == null) return;
 
@@ -2267,18 +2298,14 @@ class _EventPosterState extends State<_EventPoster> {
   @override
   Widget build(BuildContext context) {
     final fallbackAspectRatio = widget.featured ? 0.72 : 0.68;
-    final Widget child;
-
-    if (_provider == null || _failed) {
-      child = _PosterArtwork(event: widget.event, featured: widget.featured);
-    } else {
-      child = Image(
-        image: _provider!,
-        fit: BoxFit.contain,
-        errorBuilder: (_, _, _) =>
-            _PosterArtwork(event: widget.event, featured: widget.featured),
-      );
-    }
+    final Widget child = (_provider == null || _failed)
+        ? _PosterArtwork(event: widget.event, featured: widget.featured)
+        : Image(
+            image: _provider!,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) =>
+                _PosterArtwork(event: widget.event, featured: widget.featured),
+          );
 
     return AnimatedSize(
       duration: const Duration(milliseconds: 250),
