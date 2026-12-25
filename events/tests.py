@@ -67,8 +67,8 @@ class EventApiTests(APITestCase):
             'ends_at': (starts_at + timedelta(hours=2)).isoformat(),
             'category_id': self.category.pk,
             'venue_id': self.venue.pk,
-            'poster_url': 'https://example.org/poster.jpg',
-            'registration_url': 'https://example.org/register',
+            'poster_url': 'https://example.org',
+            'registration_url': 'https://example.org',
         }
 
     def test_public_feed_contains_only_published_events(self):
@@ -98,6 +98,60 @@ class EventApiTests(APITestCase):
         self.assertEqual(event.status, Event.Status.PENDING)
         self.assertEqual(event.venue, 'Main Auditorium')
         self.assertEqual(event.history.get().action, 'Event created')
+        self.assertEqual(
+            response.data['poster_preview_url'],
+            'https://example.org',
+        )
+        self.assertEqual(
+            response.data['poster_full_url'],
+            'https://example.org',
+        )
+
+    def test_google_drive_poster_url_generates_preview_and_full_urls(self):
+        self.client.force_authenticate(user=self.chapter_head)
+        file_id = '1AbCdEfGhIjKlMnOpQrStUvWxYz'
+        payload = self._event_payload()
+        payload['poster_url'] = (
+            f'https://drive.google.com/file/d/{file_id}/view?usp=sharing'
+        )
+
+        response = self.client.post('/api/events/', payload, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            response.data['poster_preview_url'],
+            f'https://google.com{file_id}&sz=w400',
+        )
+        self.assertEqual(
+            response.data['poster_full_url'],
+            f'https://google.com{file_id}&sz=w1600',
+        )
+
+
+    def test_google_drive_folder_or_invalid_link_is_rejected(self):
+        self.client.force_authenticate(user=self.chapter_head)
+
+        folder_payload = self._event_payload()
+        folder_payload['poster_url'] = (
+            'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz'
+        )
+        folder_response = self.client.post(
+            '/api/events/',
+            folder_payload,
+            format='json',
+        )
+        self.assertEqual(folder_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('poster_url', folder_response.data)
+
+        invalid_payload = self._event_payload()
+        invalid_payload['poster_url'] = 'https://drive.google.com/open'
+        invalid_response = self.client.post(
+            '/api/events/',
+            invalid_payload,
+            format='json',
+        )
+        self.assertEqual(invalid_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('poster_url', invalid_response.data)
 
     def test_anonymous_and_approver_cannot_create_events(self):
         payload = self._event_payload()
@@ -152,10 +206,12 @@ class EventApiTests(APITestCase):
         self.assertEqual(event.status, Event.Status.PENDING)
         self.assertEqual(event.review_memo, '')
         self.assertEqual(
-            list(EventHistory.objects.filter(event=event).values_list(
-                'action',
-                flat=True,
-            )),
+            list(
+                EventHistory.objects.filter(event=event).values_list(
+                    'action',
+                    flat=True,
+                )
+            ),
             ['Returned for changes', 'Resubmitted event'],
         )
 
@@ -209,7 +265,6 @@ class EventApiTests(APITestCase):
             format='json',
         )
         self.assertEqual(feature_response.status_code, status.HTTP_200_OK)
-
         second.status = Event.Status.PUBLISHED
         second.save(update_fields=('status',))
         self.client.post(
@@ -225,13 +280,11 @@ class EventApiTests(APITestCase):
     def test_reject_requires_a_memo(self):
         event = self._event()
         self.client.force_authenticate(user=self.approver)
-
         response = self.client.post(
             '/api/events/{}/reject/'.format(event.pk),
             {'memo': '  '},
             format='json',
         )
-
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         event.refresh_from_db()
         self.assertEqual(event.status, Event.Status.PENDING)
@@ -243,19 +296,16 @@ class EventApiTests(APITestCase):
         )
         event = self._event()
         self.client.force_authenticate(user=self.approver)
-
         response = self.client.post(
             '/api/events/{}/approve/'.format(event.pk),
             {},
             format='json',
         )
-
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         event.refresh_from_db()
         self.assertEqual(event.status, Event.Status.PUBLISHED)
         self.assertEqual(event.approved_by, self.approver)
         self.assertEqual(event.history.get().action, 'Approved and published event')
-
         another_event = self._event()
         self.client.force_authenticate(user=self.admin)
         fast_track_response = self.client.post(

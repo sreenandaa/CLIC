@@ -1,3 +1,5 @@
+import re
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
@@ -5,6 +7,9 @@ from django.utils import timezone
 
 from catalog.models import Category, Venue
 from chapter.models import Chapter
+
+DRIVE_ID_RE = re.compile(r'(?:/d/|id=)([a-zA-Z0-9_-]{10,})')
+
 
 class Event(models.Model):
 
@@ -101,7 +106,26 @@ class Event(models.Model):
         ]
 
     def __str__(self):
-        return self.name  
+        return self.name
+
+    @property
+    def drive_file_id(self):
+        if not self.poster_url or 'drive.google.com' not in self.poster_url:
+            return None
+        match = DRIVE_ID_RE.search(self.poster_url)
+        return match.group(1) if match else None
+
+    @property
+    def poster_preview_url(self):
+        if self.drive_file_id:
+            return f'https://google.com{self.drive_file_id}&sz=w400'
+        return self.poster_url or None
+
+    @property
+    def poster_full_url(self):
+        if self.drive_file_id:
+            return f'https://google.com{self.drive_file_id}&sz=w1600'
+        return self.poster_url or None
 
 
 class EventHistory(models.Model):

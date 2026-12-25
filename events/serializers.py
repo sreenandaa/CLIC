@@ -1,8 +1,13 @@
+import re
+from urllib.parse import parse_qs, urlparse
+
 from rest_framework import serializers
 
 from catalog.models import Category, Venue
 
 from .models import Event, EventHistory
+
+DRIVE_ID_RE = re.compile(r'(?:/d/|/file/d/|id=)([a-zA-Z0-9_-]{10,})')
 
 
 class EventHistorySerializer(serializers.ModelSerializer):
@@ -17,6 +22,9 @@ class EventHistorySerializer(serializers.ModelSerializer):
 class EventSerializer(serializers.ModelSerializer):
     title = serializers.CharField(source='name')
     starts_at = serializers.DateTimeField(source='date')
+    poster_url = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    poster_preview_url = serializers.ReadOnlyField()
+    poster_full_url = serializers.ReadOnlyField()
     category_id = serializers.PrimaryKeyRelatedField(
         source='category',
         queryset=Category.objects.all(),
@@ -53,6 +61,8 @@ class EventSerializer(serializers.ModelSerializer):
             'starts_at',
             'ends_at',
             'poster_url',
+            'poster_preview_url',
+            'poster_full_url',
             'registration_url',
             'registration_deadline',
             'max_participants',
@@ -77,6 +87,8 @@ class EventSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             'id',
+            'poster_preview_url',
+            'poster_full_url',
             'status',
             'is_approved_tick',
             'is_featured',
@@ -92,6 +104,37 @@ class EventSerializer(serializers.ModelSerializer):
             'approved_at',
             'approval_history',
         )
+
+    def validate_poster_url(self, value):
+        if not value:
+            return value
+
+        parsed = urlparse(value)
+        host = (parsed.netloc or '').lower()
+
+        is_drive_host = (
+            host in {'drive.google.com', 'docs.google.com'}
+            or (host.endswith('.google.com') and 'drive' in host)
+        )
+        if is_drive_host:
+            if '/folders/' in parsed.path:
+                raise serializers.ValidationError(
+                    'You pasted a Google Drive folder link. Please open the poster image, '
+                    'click Share -> Copy link, and paste the file link.'
+                )
+
+            query_id = parse_qs(parsed.query).get('id', [''])[0]
+            has_id = bool(
+                DRIVE_ID_RE.search(value)
+                or re.fullmatch(r'[a-zA-Z0-9_-]{10,}', query_id)
+            )
+            if not has_id:
+                raise serializers.ValidationError(
+                    'Invalid Google Drive link. Please click Share -> Copy link on the '
+                    'poster image and try again.'
+                )
+
+        return value
 
     def validate(self, attrs):
         if self.instance is None:
