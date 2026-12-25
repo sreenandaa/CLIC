@@ -118,15 +118,14 @@ class Event(models.Model):
     @property
     def poster_preview_url(self):
         if self.drive_file_id:
-            return f'https://google.com{self.drive_file_id}&sz=w400'
+            return f'https://lh3.googleusercontent.com/d/{self.drive_file_id}=w400'
         return self.poster_url or None
 
     @property
     def poster_full_url(self):
         if self.drive_file_id:
-            return f'https://google.com{self.drive_file_id}&sz=w1600'
+            return f'https://lh3.googleusercontent.com/d/{self.drive_file_id}=w1600'
         return self.poster_url or None
-
 
 class EventHistory(models.Model):
     event = models.ForeignKey(

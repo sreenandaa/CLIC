@@ -1960,22 +1960,23 @@ class _EventListCard extends StatelessWidget {
 
   static final RegExp _driveIdRegex = RegExp(r'(?:/d/|id=)([a-zA-Z0-9_-]{10,})');
 
+
+
   String? _resolvePosterUrl(String? rawUrl) {
     if (rawUrl == null || rawUrl.trim().isEmpty) return null;
     final url = rawUrl.trim();
     if (url.contains('drive.google.com')) {
       final match = _driveIdRegex.firstMatch(url);
       if (match != null) {
-        final fileId = match.group(1);
+        final fileId = match.group(1)!;
         return Uri.https(
-  'clic-backend.onrender.com',
-          '/api/poster-proxy/$fileId/',
-          {'sz': 'w800'},
+          'lh3.googleusercontent.com',
+          '/d/$fileId=w800',
         ).toString();
       }
     }
     return url;
-  }
+}
 
 
 
